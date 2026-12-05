@@ -88,22 +88,24 @@ export async function uploadAndProcess(opts: {
 }) {
   const { userId, sessionId, file, durationSeconds, mode } = opts;
   const session = await loadOwnedSession(userId, sessionId);
-  if (session.processingStage === 'TRANSCRIBING' || session.processingStage === 'ANALYZING') {
-    throw new HttpError(409, 'Sesi sedang diproses', 'ALREADY_PROCESSING');
-  }
   if (!(await hasConsent(userId, 'AUDIO'))) {
     throw new HttpError(403, 'Persetujuan perekaman audio diperlukan (POST /api/consents)');
   }
 
-  const ext = path.extname(file.originalname).toLowerCase() || '.m4a';
-  const objectKey = `${session.user.organizationId}/${userId}/${sessionId}/${randomUUID()}${ext}`;
-  await putAudio(objectKey, file.buffer, file.mimetype || 'application/octet-stream');
-  // Selama proses belum selesai, audio disimpan dulu agar proses yang gagal bisa diulang tanpa rekam ulang.
-  const purgeAfter = new Date(Date.now() + config.RETRY_WINDOW_HOURS * 3_600_000);
-  await prisma.sessionAudio.create({ data: { practiceSessionId: sessionId, objectKey, durationSeconds, purgeAfter } });
-  await setStage(sessionId, 'UPLOADED');
-
-  return startProcessing(sessionId, mode);
+  // Klaim atomik SEBELUM menyimpan apa pun: upload ganda bersamaan hanya satu yang lolos
+  await claimForProcessing(sessionId);
+  try {
+    const ext = path.extname(file.originalname).toLowerCase() || '.m4a';
+    const objectKey = `${session.user.organizationId}/${userId}/${sessionId}/${randomUUID()}${ext}`;
+    await putAudio(objectKey, file.buffer, file.mimetype || 'application/octet-stream');
+    // Selama proses belum selesai, audio disimpan dulu agar proses yang gagal bisa diulang tanpa rekam ulang.
+    const purgeAfter = new Date(Date.now() + config.RETRY_WINDOW_HOURS * 3_600_000);
+    await prisma.sessionAudio.create({ data: { practiceSessionId: sessionId, objectKey, durationSeconds, purgeAfter } });
+  } catch (e) {
+    await setStage(sessionId, 'IDLE').catch(() => undefined); // gagal menyimpan: lepaskan klaim
+    throw e;
+  }
+  return dispatch(sessionId, mode);
 }
 
 /** Ulangi pemrosesan dari audio yang sudah tersimpan (tanpa rekam ulang). */
@@ -117,17 +119,20 @@ export async function retryProcessing(opts: { userId: string; sessionId: string;
     orderBy: { createdAt: 'desc' },
   });
   if (!audio) throw new HttpError(410, 'Rekaman sudah dihapus. Silakan rekam ulang.', 'AUDIO_PURGED');
-  return startProcessing(opts.sessionId, opts.mode);
+  await claimForProcessing(opts.sessionId);
+  return dispatch(opts.sessionId, opts.mode);
 }
 
-async function startProcessing(sessionId: string, mode: ProcessMode) {
-  // Klaim atomik: mencegah dua proses berjalan bersamaan untuk sesi yang sama
+/** Klaim atomik: hanya satu permintaan yang bisa memulai pemrosesan untuk sesi yang sama. */
+async function claimForProcessing(sessionId: string) {
   const claimed = await prisma.practiceSession.updateMany({
-    where: { practiceSessionId: sessionId, processingStage: { in: ['IDLE', 'UPLOADED', 'FAILED'] } },
+    where: { practiceSessionId: sessionId, status: 'DRAFT', processingStage: { in: ['IDLE', 'UPLOADED', 'FAILED'] } },
     data: { processingStage: 'TRANSCRIBING', processingError: null, processingFailedStage: null, processingUpdatedAt: new Date() },
   });
-  if (claimed.count === 0) throw new HttpError(409, 'Sesi sedang diproses', 'ALREADY_PROCESSING');
+  if (claimed.count === 0) throw new HttpError(409, 'Sesi sedang diproses atau sudah selesai', 'ALREADY_PROCESSING');
+}
 
+async function dispatch(sessionId: string, mode: ProcessMode) {
   if (mode === 'async') {
     void runPipeline(sessionId).catch(() => undefined); // kegagalan sudah dicatat di database
     return null;

@@ -27,6 +27,10 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
     return res.status(status).json({ error: `Upload gagal: ${err.message}` });
   }
+  // Kesalahan dari pembaca body JSON (Express)
+  const type = (err as { type?: string } | null)?.type;
+  if (type === 'entity.parse.failed') return res.status(400).json({ error: 'Format JSON tidak valid' });
+  if (type === 'entity.too.large') return res.status(413).json({ error: 'Data yang dikirim terlalu besar' });
   console.error(err);
   res.status(500).json({ error: 'Terjadi kesalahan pada server' });
 }

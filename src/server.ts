@@ -1,7 +1,7 @@
 import { createApp } from './app';
 import { config } from './config';
 import { ensureBucket } from './services/storage';
-import { purgeExpiredAudio } from './services/purge';
+import { cleanupAuthSessions, purgeExpiredAudio } from './services/purge';
 import { bootstrap } from './bootstrap';
 import { recoverStuckSessions } from './services/pipeline';
 
@@ -15,7 +15,10 @@ async function main() {
     console.log(`API berjalan di http://localhost:${config.PORT} (AI_MODE=${config.AI_MODE})`);
   });
 
-  const runPurge = () => purgeExpiredAudio().then((n) => n && console.log(`${n} audio kedaluwarsa dihapus`)).catch(console.error);
+  const runPurge = () => {
+    purgeExpiredAudio().then((n) => n && console.log(`${n} audio kedaluwarsa dihapus`)).catch(console.error);
+    cleanupAuthSessions().catch(console.error);
+  };
   runPurge();
   setInterval(runPurge, 60 * 60 * 1000);
 }

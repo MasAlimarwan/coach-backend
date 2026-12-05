@@ -1,6 +1,15 @@
 import { prisma } from '../db';
 import { deleteAudio } from './storage';
 
+/** Bersihkan catatan sesi login yang sudah dicabut / tidak aktif > 30 hari (agar tabel tidak membengkak). */
+export async function cleanupAuthSessions(): Promise<number> {
+  const cutoff = new Date(Date.now() - 30 * 86_400_000);
+  const r = await prisma.authSession.deleteMany({
+    where: { OR: [{ revokedAt: { lt: cutoff } }, { lastSeenAt: { lt: cutoff } }] },
+  });
+  return r.count;
+}
+
 /** Hapus file audio yang sudah melewati masa retensi (privasi karyawan). */
 export async function purgeExpiredAudio(): Promise<number> {
   const due = await prisma.sessionAudio.findMany({
