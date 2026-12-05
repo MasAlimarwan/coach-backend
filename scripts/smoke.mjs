@@ -125,5 +125,66 @@ check('HR menonaktifkan akun', r.status === 200);
 r = await call('GET', '/api/auth/me', { token: newUserToken });
 check('token akun nonaktif langsung ditolak (401)', r.status === 401);
 
+// ───── Proses asinkron, status, ulangi proses, privasi, logout ─────
+const mkForm = (bytes, dur = '45') => {
+  const f = new FormData();
+  f.append('audio', new Blob([bytes], { type: 'audio/mp4' }), 'a.m4a');
+  f.append('durationSeconds', dur);
+  return f;
+};
+const newSession = async (t) => (await call('POST', '/api/sessions', { token: t, json: { exerciseId } })).body.practiceSessionId;
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+// 6. Mode asinkron + status per langkah
+const sAsync = await newSession(token);
+r = await call('POST', `/api/sessions/${sAsync}/audio?mode=async`, { token, form: mkForm(new Uint8Array(2048)) });
+check('upload async langsung 202', r.status === 202 && !!r.body?.statusUrl);
+let st;
+for (let i = 0; i < 40; i++) { st = (await call('GET', `/api/sessions/${sAsync}/status`, { token })).body; if (st?.stage === 'DONE' || st?.stage === 'FAILED') break; await sleep(300); }
+check('status akhir DONE, 3 langkah selesai', st?.stage === 'DONE' && st.steps.length === 3 && st.steps.every((x) => x.state === 'done'));
+r = await call('GET', `/api/sessions/${sAsync}`, { token });
+check('hasil sesi async tersimpan', !!r.body?.transcriptions?.[0]?.analysisRuns?.[0]);
+
+// 7. Gagal -> ulangi tanpa rekam ulang
+const sFail = await newSession(token);
+const failBytes = new Uint8Array(2048); failBytes.set(new TextEncoder().encode('FAIL_ONCE'));
+r = await call('POST', `/api/sessions/${sFail}/audio`, { token, form: mkForm(failBytes) });
+check('proses gagal -> 502 PROCESSING_FAILED', r.status === 502 && r.body?.code === 'PROCESSING_FAILED');
+r = await call('GET', `/api/sessions/${sFail}/status`, { token });
+check('status FAILED, bisa diulang', r.body?.stage === 'FAILED' && r.body.canRetry === true && r.body.steps[1].state === 'failed');
+r = await call('POST', `/api/sessions/${sFail}/retry`, { token });
+check('ulangi proses tanpa rekam ulang', r.status === 201 && !!r.body?.transcriptions?.[0]?.analysisRuns?.[0]);
+r = await call('POST', `/api/sessions/${sFail}/retry`, { token });
+check('ulangi pada sesi selesai ditolak (409)', r.status === 409);
+
+// 7. Privasi: retensi per pengguna & hapus rekaman
+r = await call('PUT', '/api/settings/privacy', { token, json: { audioRetentionDays: 0 } });
+check('atur retensi 0 hari', r.status === 200 && r.body.audioRetentionDays === 0);
+const sPurge = await newSession(token);
+r = await call('POST', `/api/sessions/${sPurge}/audio`, { token, form: mkForm(new Uint8Array(2048)) });
+check('retensi 0 -> audio langsung dihapus', r.status === 201 && r.body.audios.every((a) => a.purgedAt !== null));
+r = await call('PUT', '/api/settings/privacy', { token, json: { audioRetentionDays: 30 } });
+const sDel = await newSession(token);
+r = await call('POST', `/api/sessions/${sDel}/audio`, { token, form: mkForm(new Uint8Array(2048)) });
+check('retensi 30 hari -> audio masih ada', r.status === 201 && r.body.audios.every((a) => a.purgedAt === null));
+r = await call('DELETE', `/api/sessions/${sDel}/audio`, { token });
+check('hapus rekaman sekarang', r.status === 200 && r.body.deleted === 1);
+r = await call('GET', '/api/settings/privacy', { token });
+check('baca pengaturan privasi', r.status === 200 && r.body.audioRetentionDays === 30);
+
+// 5. Beberapa sesi login; ubah sandi mengeluarkan perangkat lain; logout
+const lg = async () => (await call('POST', '/api/auth/login', { json: { email, password: 'SandiBaru456!' } })).body.token;
+const tokX = await lg(); const tokY = await lg();
+r = await call('POST', '/api/auth/change-password', { token: tokX, json: { currentPassword: 'SandiBaru456!', newPassword: 'SandiTiga789!' } });
+check('ubah sandi dari perangkat X', r.status === 200);
+r = await call('GET', '/api/auth/me', { token: tokY });
+check('perangkat Y otomatis keluar (401 SESSION_REVOKED)', r.status === 401 && r.body?.code === 'SESSION_REVOKED');
+r = await call('GET', '/api/auth/me', { token: tokX });
+check('perangkat X tetap masuk', r.status === 200);
+r = await call('POST', '/api/auth/logout', { token: tokX });
+check('logout', r.status === 200);
+r = await call('GET', '/api/auth/me', { token: tokX });
+check('token setelah logout ditolak (401)', r.status === 401);
+
 console.log(failed ? `\n${failed} tes GAGAL` : '\nSemua tes lulus');
 process.exit(failed ? 1 : 0);

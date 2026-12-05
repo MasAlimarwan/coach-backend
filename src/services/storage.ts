@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   CreateBucketCommand,
   DeleteObjectCommand,
+  GetObjectCommand,
   HeadBucketCommand,
   PutObjectCommand,
   S3Client,
@@ -66,4 +67,10 @@ export async function deleteAudio(key: string) {
     return;
   }
   await s3.send(new DeleteObjectCommand({ Bucket: config.S3_BUCKET, Key: key }));
+}
+
+export async function getAudio(key: string): Promise<Buffer> {
+  if (!s3) return fs.readFile(localPath(key));
+  const r = await s3.send(new GetObjectCommand({ Bucket: config.S3_BUCKET, Key: key }));
+  return Buffer.from(await r.Body!.transformToByteArray());
 }

@@ -72,8 +72,8 @@ sequenceDiagram
 Mengikuti ERD, dikelompokkan: **Identitas & tim** (`organization`, `app_user`, `app_user_role`, `team`, `team_membership`),
 **Praktik** (`exercise`, `practice_session`, `session_audio`, `transcription`), **AI** (`analysis_run`, `score_dimension`,
 `analysis_score`, `analysis_metric`, `feedback_item`), **Insight** (`recommendation`, `user_consent`, `manager_evaluation`).
-Tambahan terhadap ERD: `app_user.password_hash`, `user_consent.granted`, `manager_evaluation.notes`, kolom `created_at`,
-dan kunci utama `analysis_score.analysis_score_id`.
+Tambahan terhadap ERD: tabel `auth_session` (sesi login/perangkat), kolom `practice_session.processing_*` (tahap pemrosesan), `app_user.audio_retention_days`, `app_user.password_hash`, `user_consent.granted`, `manager_evaluation.notes`, kolom `created_at`,
+dan kunci utama `analysis_score.analysis_score_id`. Total 18 tabel.
 
 ## 6. Keamanan & privasi
 | Risiko (Rencana Proyek) | Mitigasi di kode |
@@ -86,15 +86,14 @@ dan kunci utama `analysis_score.analysis_score_id`.
 | Kegagalan AI | Error 502 yang jelas; sesi tetap draft sehingga bisa diulang |
 
 ## 7. Pengujian
-`npm run smoke` menjalankan 29 pemeriksaan end-to-end (register, login, penolakan tanpa consent, durasi minimal, upload → skor, ubah sandi, akun HR,
-progres, rekomendasi, pembatasan peran, dashboard). Dijalankan lokal dan terhadap server Railway; semuanya lulus.
+`npm run smoke` menjalankan 46 pemeriksaan end-to-end (register, login, penolakan tanpa consent, durasi minimal, upload → skor, ubah sandi, akun HR,
+progres, rekomendasi, pembatasan peran, dashboard). Ditambah `npm run smoke:device` (11 pemeriksaan pembatasan satu perangkat). Dijalankan lokal dan terhadap server Railway; semuanya lulus.
 Saat pengujian tersebut AI berjalan pada mode `mock` (hasil tiruan).
 
 ## 8. Batasan & pengembangan lanjutan (jujur untuk laporan)
 - Akurasi STT untuk aksen lokal dan kualitas skor GPT **belum divalidasi** dengan rekaman asli dan rubrik Data Analyst.
-- Pemrosesan audio sinkron dalam satu request (cukup untuk audio pendek); untuk skala besar sebaiknya memakai antrean job.
+- Pemrosesan asinkron berjalan di dalam proses server yang sama (tanpa antrean job terpisah); proses yang terputus karena restart ditandai gagal dan bisa diulang. Untuk skala besar sebaiknya memakai antrean (mis. Redis/BullMQ).
+- Pembatasan satu perangkat bersifat opsional (`SINGLE_DEVICE_LOGIN`) dan mengandalkan `deviceId` yang dikirim aplikasi.
 - Penyimpanan audio di Railway sementara (hilang saat redeploy) kecuali memakai S3.
-- Belum ada pembatasan satu perangkat per akun ("akun aktif di perangkat lain") dan token lama tidak otomatis dicabut saat sandi diubah; akun nonaktif sudah langsung ditolak.
-- Belum ada pemrosesan ulang rekaman tanpa upload ulang, dan retensi audio masih satu pengaturan global (belum per pengguna).
 - Belum ada pengujian unit otomatis terpisah (baru smoke test), pemantauan, dan dokumentasi OpenAPI/Swagger.
 - Penghitungan ROI/ROA: data pendukung sudah dikumpulkan (skor per sesi, progres, `manager_evaluation`), tetapi laporan korelasinya belum dibuat.

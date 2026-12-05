@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
 import { HttpError } from '../errors';
+import { config } from '../config';
 import { requireAuth, requireRole } from '../middleware/auth';
 
 const router = Router();
@@ -71,6 +72,21 @@ router.post('/consents', async (req, res) => {
     })
     .parse(req.body);
   res.status(201).json(await prisma.userConsent.create({ data: { userId: req.user!.userId, ...body } }));
+});
+
+// ───── Pengaturan privasi: berapa lama rekaman disimpan (layar "Privasi & data") ─────
+router.get('/settings/privacy', async (req, res) => {
+  const u = await prisma.appUser.findUniqueOrThrow({ where: { userId: req.user!.userId }, select: { audioRetentionDays: true } });
+  res.json({ audioRetentionDays: u.audioRetentionDays, defaultRetentionDays: config.AUDIO_RETENTION_DAYS });
+});
+
+// 0 = hapus rekaman segera setelah dianalisis; null = ikuti default sistem
+router.put('/settings/privacy', async (req, res) => {
+  const { audioRetentionDays } = z
+    .object({ audioRetentionDays: z.number().int().min(0).max(365).nullable() })
+    .parse(req.body);
+  await prisma.appUser.update({ where: { userId: req.user!.userId }, data: { audioRetentionDays } });
+  res.json({ audioRetentionDays, defaultRetentionDays: config.AUDIO_RETENTION_DAYS });
 });
 
 // ───── Evaluasi manajer (bukti ROI/ROA) ─────

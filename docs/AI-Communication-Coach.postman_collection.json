@@ -108,13 +108,13 @@
                 "login"
               ]
             },
-            "description": "Akun demo: admin@demo.id, manager@demo.id, karyawan@demo.id (password Demo12345!). Token disimpan ke {{token}}.",
+            "description": "deviceId = ID unik per instalasi aplikasi (wajib konsisten agar login ulang di perangkat yang sama tidak ditolak saat mode satu-perangkat aktif; jika akun aktif di perangkat lain: 409 ACCOUNT_ACTIVE_ELSEWHERE). Akun demo: admin@demo.id, manager@demo.id, karyawan@demo.id (password Demo12345!). Token disimpan ke {{token}}.",
             "auth": {
               "type": "noauth"
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"karyawan@demo.id\",\n  \"password\": \"Demo12345!\"\n}"
+              "raw": "{\n  \"email\": \"karyawan@demo.id\",\n  \"password\": \"Demo12345!\",\n  \"deviceId\": \"postman-device-1\"\n}"
             }
           },
           "event": [
@@ -129,6 +129,25 @@
               }
             }
           ]
+        },
+        {
+          "name": "Keluar (logout)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Mencabut sesi login ini sehingga akun bebas dipakai di perangkat lain."
+          }
         },
         {
           "name": "Profil saya",
@@ -492,6 +511,107 @@
           }
         },
         {
+          "name": "Upload audio (async, untuk layar Proses)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/sessions/{{sessionId}}/audio?mode=async",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "sessions",
+                "{{sessionId}}",
+                "audio"
+              ],
+              "query": [
+                {
+                  "key": "mode",
+                  "value": "async"
+                }
+              ]
+            },
+            "description": "Langsung 202. Pantau lewat Status pemrosesan. Disarankan untuk aplikasi mobile.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "audio",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "durationSeconds",
+                  "value": "45",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Status pemrosesan (layar Proses)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/sessions/{{sessionId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "sessions",
+                "{{sessionId}}",
+                "status"
+              ]
+            },
+            "description": "stage: IDLE/UPLOADED/TRANSCRIBING/ANALYZING/DONE/FAILED. steps: 3 langkah (Audio terkirim, Transkripsi suara, Analisis & skor) dengan state done/active/pending/failed. canRetry=true bila bisa diulang. Panggil tiap 2 detik sampai DONE/FAILED."
+          }
+        },
+        {
+          "name": "Ulangi proses yang gagal (tanpa rekam ulang)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/sessions/{{sessionId}}/retry",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "sessions",
+                "{{sessionId}}",
+                "retry"
+              ]
+            },
+            "description": "Tambahkan ?mode=async untuk mode asinkron. 410 AUDIO_PURGED bila rekaman sudah terhapus (harus rekam ulang)."
+          }
+        },
+        {
+          "name": "Hapus rekaman sesi sekarang",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/sessions/{{sessionId}}/audio",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "sessions",
+                "{{sessionId}}",
+                "audio"
+              ]
+            },
+            "description": "Transkrip dan skor tetap tersimpan."
+          }
+        },
+        {
           "name": "Riwayat sesi saya",
           "request": {
             "method": "GET",
@@ -531,6 +651,52 @@
     {
       "name": "5. Progres & rekomendasi",
       "item": [
+        {
+          "name": "Pengaturan privasi: lihat",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/settings/privacy",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "settings",
+                "privacy"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Pengaturan privasi: atur lama simpan rekaman",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/settings/privacy",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "settings",
+                "privacy"
+              ]
+            },
+            "description": "0 = hapus segera setelah dianalisis; 30 = simpan 30 hari; null = ikuti default sistem. Layar Privasi & data.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"audioRetentionDays\": 0\n}"
+            }
+          }
+        },
         {
           "name": "Progres saya",
           "request": {
@@ -772,6 +938,26 @@
               ]
             },
             "description": "Menghasilkan sandi sementara baru (tampil sekali). Untuk layar Lupa Kata Sandi: hubungi HR."
+          }
+        },
+        {
+          "name": "HR paksa keluar dari semua perangkat",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/{{userId}}/revoke-sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "{{userId}}",
+                "revoke-sessions"
+              ]
+            },
+            "description": "Membebaskan akun yang terkunci \"aktif di perangkat lain\"."
           }
         },
         {

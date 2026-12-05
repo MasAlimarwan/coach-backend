@@ -2,16 +2,20 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '../db';
-import { HttpError } from '../errors';
-import { requireAuth, signToken } from '../middleware/auth';
 import { config } from '../config';
+import { HttpError } from '../errors';
+import { requireAuth } from '../middleware/auth';
+import { revokeSessions, startAuthSession } from '../services/authSession';
 
 const router = Router();
+
+const deviceId = z.string().trim().min(1).max(100).optional();
 
 const registerSchema = z.object({
   email: z.email().transform((e) => e.toLowerCase()),
   password: z.string().min(8, 'Password minimal 8 karakter'),
   fullName: z.string().min(2),
+  deviceId,
 });
 
 // Pendaftaran mandiri masuk ke organisasi default (pertama) dengan peran EMPLOYEE.
@@ -37,14 +41,18 @@ router.post('/register', async (req, res) => {
       roles: { create: { role: 'EMPLOYEE' } },
     },
   });
-  const token = signToken({ userId: user.userId, organizationId: user.organizationId, roles: ['EMPLOYEE'] });
+  const token = await startAuthSession(user.userId, body.deviceId);
   res.status(201).json({
     token,
     user: { userId: user.userId, email: user.email, fullName: user.fullName, roles: ['EMPLOYEE'] },
   });
 });
 
-const loginSchema = z.object({ email: z.email().transform((e) => e.toLowerCase()), password: z.string().min(1) });
+const loginSchema = z.object({
+  email: z.email().transform((e) => e.toLowerCase()),
+  password: z.string().min(1),
+  deviceId, // ID unik per instalasi aplikasi; wajib dikirim agar login ulang di perangkat yang sama tidak dianggap perangkat lain
+});
 
 router.post('/login', async (req, res) => {
   const body = loginSchema.parse(req.body);
@@ -53,9 +61,15 @@ router.post('/login', async (req, res) => {
   if (!user || !ok) throw new HttpError(401, 'Email atau password salah');
   const roles = user.roles.map((r) => r.role);
   res.json({
-    token: signToken({ userId: user.userId, organizationId: user.organizationId, roles }),
+    token: await startAuthSession(user.userId, body.deviceId),
     user: { userId: user.userId, email: user.email, fullName: user.fullName, roles },
   });
+});
+
+// Keluar: sesi login ini dicabut, sehingga akun bebas dipakai di perangkat lain.
+router.post('/logout', requireAuth, async (req, res) => {
+  await prisma.authSession.update({ where: { sessionId: req.user!.sessionId }, data: { revokedAt: new Date() } });
+  res.json({ message: 'Berhasil keluar' });
 });
 
 router.get('/me', requireAuth, async (req, res) => {
@@ -85,7 +99,7 @@ router.put('/me', requireAuth, async (req, res) => {
   res.json(user);
 });
 
-// Ubah kata sandi (layar E3)
+// Ubah kata sandi (layar E3). Perangkat lain otomatis keluar.
 router.post('/change-password', requireAuth, async (req, res) => {
   const body = z
     .object({ currentPassword: z.string().min(1), newPassword: z.string().min(8, 'Kata sandi baru minimal 8 karakter') })
@@ -102,6 +116,7 @@ router.post('/change-password', requireAuth, async (req, res) => {
     where: { userId: user.userId },
     data: { passwordHash: await bcrypt.hash(body.newPassword, 10) },
   });
+  await revokeSessions(user.userId, req.user!.sessionId);
   res.json({ message: 'Kata sandi berhasil diubah' });
 });
 

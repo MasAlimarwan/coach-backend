@@ -23,6 +23,11 @@ const schema = z
     AUDIO_RETENTION_DAYS: z.coerce.number().min(0).default(7),
     MAX_AUDIO_MB: z.coerce.number().default(25),
     MIN_AUDIO_SECONDS: z.coerce.number().default(5),
+    // true = satu akun hanya boleh aktif di satu perangkat ("Akun sedang aktif di perangkat lain")
+    SINGLE_DEVICE_LOGIN: z.enum(['true', 'false']).default('false'),
+    SESSION_IDLE_HOURS: z.coerce.number().positive().default(12),
+    // Lama audio disimpan agar proses yang gagal bisa diulang tanpa rekam ulang
+    RETRY_WINDOW_HOURS: z.coerce.number().positive().default(24),
     // false = hanya HR/Admin yang bisa membuat akun (sesuai desain: "akun disediakan oleh tim HR")
     ALLOW_SELF_REGISTRATION: z.enum(['true', 'false']).default('true'),
     ORGANIZATION_NAME: z.string().default('Perusahaan Demo'),

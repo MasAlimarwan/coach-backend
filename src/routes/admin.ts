@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { prisma } from '../db';
 import { HttpError } from '../errors';
 import { requireAuth, requireRole } from '../middleware/auth';
+import { revokeSessions } from '../services/authSession';
 
 const router = Router();
 router.use(requireAuth);
@@ -63,7 +64,16 @@ router.post('/users/:id/reset-password', requireRole('ADMIN'), async (req, res) 
   if (!user) throw new HttpError(404, 'User tidak ditemukan');
   const password = tempPassword();
   await prisma.appUser.update({ where: { userId }, data: { passwordHash: await bcrypt.hash(password, 10) } });
+  await revokeSessions(userId);
   res.json({ userId, email: user.email, temporaryPassword: password });
+});
+
+// Paksa keluar dari semua perangkat (mis. akun "aktif di perangkat lain" karena HP hilang)
+router.post('/users/:id/revoke-sessions', requireRole('ADMIN'), async (req, res) => {
+  const userId = z.uuid().parse(req.params.id);
+  const user = await prisma.appUser.findFirst({ where: { userId, organizationId: req.user!.organizationId } });
+  if (!user) throw new HttpError(404, 'User tidak ditemukan');
+  res.json({ userId, revoked: await revokeSessions(userId) });
 });
 
 // Aktif/nonaktifkan akun (akun nonaktif langsung ditolak walau tokennya belum kedaluwarsa)
