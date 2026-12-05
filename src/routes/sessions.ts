@@ -71,7 +71,14 @@ router.get('/:id', async (req, res) => {
 router.post('/:id/audio', upload.single('audio'), async (req, res) => {
   const sessionId = z.uuid().parse(req.params.id);
   if (!req.file) throw new HttpError(400, 'File audio wajib dikirim pada field "audio"');
-  const durationSeconds = z.coerce.number().positive().max(3600).optional().parse(req.body?.durationSeconds || undefined);
+  const rawDuration = req.body?.durationSeconds;
+  if (rawDuration === undefined || rawDuration === '') {
+    throw new HttpError(400, 'durationSeconds (durasi rekaman dalam detik) wajib dikirim');
+  }
+  const durationSeconds = z.coerce.number().positive().max(3600).parse(rawDuration);
+  if (durationSeconds < config.MIN_AUDIO_SECONDS) {
+    throw new HttpError(422, `Rekaman terlalu singkat. Minimal ${config.MIN_AUDIO_SECONDS} detik.`, 'AUDIO_TOO_SHORT');
+  }
   const result = await processSessionAudio({
     userId: req.user!.userId,
     sessionId,

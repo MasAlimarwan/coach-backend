@@ -147,6 +147,62 @@
               ]
             }
           }
+        },
+        {
+          "name": "Edit profil (nama)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Layar E2. Hanya nama yang bisa diubah; email dikelola HR.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Nama Baru\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Ubah kata sandi",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/change-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "change-password"
+              ]
+            },
+            "description": "Layar E3. Sandi lama salah = 400 dengan code WRONG_CURRENT_PASSWORD.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"SandiLama123!\",\n  \"newPassword\": \"SandiBaru456!\"\n}"
+            }
+          }
         }
       ]
     },
@@ -417,7 +473,7 @@
                 "audio"
               ]
             },
-            "description": "Pilih file audio pada field \"audio\". Proses STT + analisis AI bisa memakan beberapa detik (set timeout klien >= 60 detik). Format: mp3, m4a, wav, webm, ogg, mp4, aac, flac; maks 25 MB.",
+            "description": "Pilih file audio pada field \"audio\". durationSeconds WAJIB dan minimal 5 detik (jika kurang: 422 dengan code AUDIO_TOO_SHORT). Proses STT + analisis AI bisa memakan beberapa detik (set timeout klien >= 60 detik). Format: mp3, m4a, wav, webm, ogg, mp4, aac, flac; maks 25 MB.",
             "body": {
               "mode": "formdata",
               "formdata": [
@@ -670,6 +726,82 @@
               }
             }
           ]
+        },
+        {
+          "name": "HR membuat akun karyawan",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users"
+              ]
+            },
+            "description": "Tanpa field password: respons berisi temporaryPassword yang tampil SEKALI. Berikan ke karyawan.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"karyawan.baru@perusahaan.co.id\",\n  \"fullName\": \"Karyawan Baru\",\n  \"roles\": [\n    \"EMPLOYEE\"\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "HR reset sandi karyawan",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/{{userId}}/reset-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "{{userId}}",
+                "reset-password"
+              ]
+            },
+            "description": "Menghasilkan sandi sementara baru (tampil sekali). Untuk layar Lupa Kata Sandi: hubungi HR."
+          }
+        },
+        {
+          "name": "HR aktif/nonaktifkan akun",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/{{userId}}/active",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "{{userId}}",
+                "active"
+              ]
+            },
+            "description": "Akun nonaktif langsung ditolak (401) walau tokennya belum kedaluwarsa.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isActive\": false\n}"
+            }
+          }
         },
         {
           "name": "Ubah peran pengguna",

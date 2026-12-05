@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import type { Role } from '@prisma/client';
 import { config } from '../config';
+import { prisma } from '../db';
 import { HttpError } from '../errors';
 
 export interface AuthUser {
@@ -25,16 +26,24 @@ export function signToken(user: AuthUser): string {
   });
 }
 
-export function requireAuth(req: Request, _res: Response, next: NextFunction) {
+// Peran & status aktif selalu dibaca dari database, jadi akun yang dinonaktifkan HR
+// atau peran yang diubah berlaku langsung (tidak menunggu token kedaluwarsa).
+export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) throw new HttpError(401, 'Token tidak ditemukan');
+  let userId: string;
   try {
-    const p = jwt.verify(header.slice(7), config.JWT_SECRET) as unknown as AuthUser;
-    req.user = { userId: p.userId, organizationId: p.organizationId, roles: p.roles };
-    next();
+    userId = (jwt.verify(header.slice(7), config.JWT_SECRET) as unknown as AuthUser).userId;
   } catch {
     throw new HttpError(401, 'Token tidak valid atau kedaluwarsa');
   }
+  const user = await prisma.appUser.findUnique({
+    where: { userId },
+    select: { userId: true, organizationId: true, isActive: true, roles: { select: { role: true } } },
+  });
+  if (!user || !user.isActive) throw new HttpError(401, 'Akun tidak aktif. Hubungi HR.');
+  req.user = { userId: user.userId, organizationId: user.organizationId, roles: user.roles.map((r) => r.role) };
+  next();
 }
 
 export const requireRole =

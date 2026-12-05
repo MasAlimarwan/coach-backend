@@ -86,7 +86,7 @@ dan kunci utama `analysis_score.analysis_score_id`.
 | Kegagalan AI | Error 502 yang jelas; sesi tetap draft sehingga bisa diulang |
 
 ## 7. Pengujian
-`npm run smoke` menjalankan 14 pemeriksaan end-to-end (register, login, penolakan tanpa consent, upload → skor,
+`npm run smoke` menjalankan 29 pemeriksaan end-to-end (register, login, penolakan tanpa consent, durasi minimal, upload → skor, ubah sandi, akun HR,
 progres, rekomendasi, pembatasan peran, dashboard). Dijalankan lokal dan terhadap server Railway; semuanya lulus.
 Saat pengujian tersebut AI berjalan pada mode `mock` (hasil tiruan).
 
@@ -94,5 +94,7 @@ Saat pengujian tersebut AI berjalan pada mode `mock` (hasil tiruan).
 - Akurasi STT untuk aksen lokal dan kualitas skor GPT **belum divalidasi** dengan rekaman asli dan rubrik Data Analyst.
 - Pemrosesan audio sinkron dalam satu request (cukup untuk audio pendek); untuk skala besar sebaiknya memakai antrean job.
 - Penyimpanan audio di Railway sementara (hilang saat redeploy) kecuali memakai S3.
+- Belum ada pembatasan satu perangkat per akun ("akun aktif di perangkat lain") dan token lama tidak otomatis dicabut saat sandi diubah; akun nonaktif sudah langsung ditolak.
+- Belum ada pemrosesan ulang rekaman tanpa upload ulang, dan retensi audio masih satu pengaturan global (belum per pengguna).
 - Belum ada pengujian unit otomatis terpisah (baru smoke test), pemantauan, dan dokumentasi OpenAPI/Swagger.
 - Penghitungan ROI/ROA: data pendukung sudah dikumpulkan (skor per sesi, progres, `manager_evaluation`), tetapi laporan korelasinya belum dibuat.

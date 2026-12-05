@@ -22,6 +22,9 @@ const schema = z
     S3_SECRET_KEY: z.string().optional(),
     AUDIO_RETENTION_DAYS: z.coerce.number().min(0).default(7),
     MAX_AUDIO_MB: z.coerce.number().default(25),
+    MIN_AUDIO_SECONDS: z.coerce.number().default(5),
+    // false = hanya HR/Admin yang bisa membuat akun (sesuai desain: "akun disediakan oleh tim HR")
+    ALLOW_SELF_REGISTRATION: z.enum(['true', 'false']).default('true'),
     ORGANIZATION_NAME: z.string().default('Perusahaan Demo'),
     ADMIN_EMAIL: z.string().optional(),
     ADMIN_PASSWORD: z.string().min(8).optional().or(z.literal('')),

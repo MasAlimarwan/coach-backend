@@ -71,5 +71,59 @@ check('manajer lihat tim', r.status === 200 && r.body.length > 0);
 r = await call('GET', `/api/dashboard/team?teamId=${r.body[0].teamId}`, { token: mt });
 check('dashboard tim', r.status === 200, `(consented ${r.body?.consentedCount}/${r.body?.memberCount})`);
 
+// ───── Fitur dari desain Figma ─────
+// 1. Durasi minimal rekaman
+r = await call('POST', '/api/sessions', { token, json: { exerciseId } });
+const shortSession = r.body?.practiceSessionId;
+const shortForm = new FormData();
+shortForm.append('audio', new Blob([new Uint8Array(512)], { type: 'audio/mp4' }), 'pendek.m4a');
+shortForm.append('durationSeconds', '3');
+r = await call('POST', `/api/sessions/${shortSession}/audio`, { token, form: shortForm });
+check('rekaman < 5 detik ditolak (422 AUDIO_TOO_SHORT)', r.status === 422 && r.body?.code === 'AUDIO_TOO_SHORT');
+const noDur = new FormData();
+noDur.append('audio', new Blob([new Uint8Array(512)], { type: 'audio/mp4' }), 'x.m4a');
+r = await call('POST', `/api/sessions/${shortSession}/audio`, { token, form: noDur });
+check('durationSeconds wajib (400)', r.status === 400);
+
+// 3. Edit profil
+r = await call('PUT', '/api/auth/me', { token, json: { fullName: 'Nama Baru Smoke' } });
+check('edit profil', r.status === 200 && r.body?.fullName === 'Nama Baru Smoke');
+
+// 2. Ubah kata sandi
+r = await call('POST', '/api/auth/change-password', { token, json: { currentPassword: 'SALAH-SALAH', newPassword: 'SandiBaru456!' } });
+check('ubah sandi: sandi lama salah (400)', r.status === 400 && r.body?.code === 'WRONG_CURRENT_PASSWORD');
+r = await call('POST', '/api/auth/change-password', { token, json: { currentPassword: 'Rahasia123!', newPassword: 'SandiBaru456!' } });
+check('ubah sandi berhasil', r.status === 200);
+r = await call('POST', '/api/auth/login', { json: { email, password: 'Rahasia123!' } });
+check('sandi lama tidak berlaku lagi (401)', r.status === 401);
+r = await call('POST', '/api/auth/login', { json: { email, password: 'SandiBaru456!' } });
+check('login dengan sandi baru', r.status === 200);
+
+// 4. HR membuat & mengelola akun
+r = await call('POST', '/api/users', { token, json: { email: `x${Date.now()}@demo.id`, fullName: 'Tidak Boleh' } });
+check('karyawan tidak boleh membuat akun (403)', r.status === 403);
+
+r = await call('POST', '/api/auth/login', { json: { email: 'admin@demo.id', password: 'Demo12345!' } });
+check('login admin (seed)', r.status === 200);
+const at = r.body?.token;
+const hrEmail = `karyawan${Date.now()}@demo.id`;
+r = await call('POST', '/api/users', { token: at, json: { email: hrEmail, fullName: 'Karyawan Dibuat HR' } });
+check('HR membuat akun (dapat sandi sementara)', r.status === 201 && !!r.body?.temporaryPassword);
+const newUserId = r.body?.userId;
+const temp1 = r.body?.temporaryPassword;
+r = await call('POST', '/api/auth/login', { json: { email: hrEmail, password: temp1 } });
+check('login dengan sandi sementara', r.status === 200);
+const newUserToken = r.body?.token;
+
+r = await call('POST', `/api/users/${newUserId}/reset-password`, { token: at });
+check('HR reset sandi', r.status === 200 && !!r.body?.temporaryPassword);
+r = await call('POST', '/api/auth/login', { json: { email: hrEmail, password: temp1 } });
+check('sandi sementara lama tidak berlaku (401)', r.status === 401);
+
+r = await call('PUT', `/api/users/${newUserId}/active`, { token: at, json: { isActive: false } });
+check('HR menonaktifkan akun', r.status === 200);
+r = await call('GET', '/api/auth/me', { token: newUserToken });
+check('token akun nonaktif langsung ditolak (401)', r.status === 401);
+
 console.log(failed ? `\n${failed} tes GAGAL` : '\nSemua tes lulus');
 process.exit(failed ? 1 : 0);

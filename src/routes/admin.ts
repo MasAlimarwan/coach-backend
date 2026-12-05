@@ -1,5 +1,7 @@
 // Manajemen pengguna & tim (ADMIN), daftar tim (MANAGER/ADMIN).
+import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
+import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '../db';
 import { HttpError } from '../errors';
@@ -17,7 +19,65 @@ router.get('/users', requireRole('ADMIN'), async (req, res) => {
   res.json(users.map((u) => ({ ...u, roles: u.roles.map((r) => r.role) })));
 });
 
-router.put('/users/:id/roles', requireRole('ADMIN'), async (req, res) => {
+const tempPassword = () => randomBytes(9).toString('base64url'); // 12 karakter acak
+const roleEnum = z.enum(['EMPLOYEE', 'MANAGER', 'ADMIN']);
+
+// HR membuat akun karyawan. Jika password tidak diisi, dibuat sandi sementara (ditampilkan SEKALI).
+router.post('/users', requireRole('ADMIN'), async (req, res) => {
+  const body = z
+    .object({
+      email: z.email().transform((e) => e.toLowerCase()),
+      fullName: z.string().trim().min(2).max(100),
+      password: z.string().min(8).optional(),
+      roles: z.array(roleEnum).min(1).default(['EMPLOYEE']),
+    })
+    .parse(req.body);
+  const organizationId = req.user!.organizationId;
+  const exists = await prisma.appUser.findUnique({ where: { organizationId_email: { organizationId, email: body.email } } });
+  if (exists) throw new HttpError(409, 'Email sudah terdaftar');
+
+  const password = body.password ?? tempPassword();
+  const roles = [...new Set(body.roles)];
+  const user = await prisma.appUser.create({
+    data: {
+      organizationId,
+      email: body.email,
+      fullName: body.fullName,
+      passwordHash: await bcrypt.hash(password, 10),
+      roles: { create: roles.map((role) => ({ role })) },
+    },
+  });
+  res.status(201).json({
+    userId: user.userId,
+    email: user.email,
+    fullName: user.fullName,
+    roles,
+    ...(body.password ? {} : { temporaryPassword: password }),
+  });
+});
+
+// Reset sandi oleh HR ("Silakan hubungi HR untuk mereset"). Sandi sementara ditampilkan SEKALI.
+router.post('/users/:id/reset-password', requireRole('ADMIN'), async (req, res) => {
+  const userId = z.uuid().parse(req.params.id);
+  const user = await prisma.appUser.findFirst({ where: { userId, organizationId: req.user!.organizationId } });
+  if (!user) throw new HttpError(404, 'User tidak ditemukan');
+  const password = tempPassword();
+  await prisma.appUser.update({ where: { userId }, data: { passwordHash: await bcrypt.hash(password, 10) } });
+  res.json({ userId, email: user.email, temporaryPassword: password });
+});
+
+// Aktif/nonaktifkan akun (akun nonaktif langsung ditolak walau tokennya belum kedaluwarsa)
+router.put('/users/:id/active', requireRole('ADMIN'), async (req, res) => {
+  const userId = z.uuid().parse(req.params.id);
+  const { isActive } = z.object({ isActive: z.boolean() }).parse(req.body);
+  if (userId === req.user!.userId) throw new HttpError(400, 'Tidak bisa menonaktifkan akun sendiri');
+  const user = await prisma.appUser.findFirst({ where: { userId, organizationId: req.user!.organizationId } });
+  if (!user) throw new HttpError(404, 'User tidak ditemukan');
+  await prisma.appUser.update({ where: { userId }, data: { isActive } });
+  res.json({ userId, isActive });
+});
+
+router.put('/users/:id/roles',requireRole('ADMIN'), async (req, res) => {
   const userId = z.uuid().parse(req.params.id);
   const { roles } = z.object({ roles: z.array(z.enum(['EMPLOYEE', 'MANAGER', 'ADMIN'])).min(1) }).parse(req.body);
   const user = await prisma.appUser.findFirst({ where: { userId, organizationId: req.user!.organizationId } });
