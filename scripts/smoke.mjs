@@ -147,7 +147,7 @@ check('hasil sesi async tersimpan', !!r.body?.transcriptions?.[0]?.analysisRuns?
 
 // 7. Gagal -> ulangi tanpa rekam ulang
 const sFail = await newSession(token);
-const failBytes = new Uint8Array(2048); failBytes.set(new TextEncoder().encode('FAIL_ONCE'));
+const failBytes = new Uint8Array(2048); failBytes.set(new TextEncoder().encode('FAIL_ONCE' + Date.now()));
 r = await call('POST', `/api/sessions/${sFail}/audio`, { token, form: mkForm(failBytes) });
 check('proses gagal -> 502 PROCESSING_FAILED', r.status === 502 && r.body?.code === 'PROCESSING_FAILED');
 r = await call('GET', `/api/sessions/${sFail}/status`, { token });
