@@ -59,6 +59,10 @@ Semua selain `/health` dan `/api/auth/*` butuh header `Authorization: Bearer <to
 Format audio: mp3, m4a, wav, webm, ogg, mp4, aac, flac (maks. `MAX_AUDIO_MB`, default 25 MB).
 Error selalu berbentuk `{ "error": "pesan" }` (kode 400/401/403/404/409/413/415/502).
 
+**Untuk tim Frontend:** impor `docs/AI-Communication-Coach.postman_collection.json` ke Postman atau Bruno
+(27 request siap pakai; jalankan "Login" dulu, token tersimpan otomatis).
+**Untuk laporan:** lihat `docs/Arsitektur-Backend.md`.
+
 ## 4. Privasi & keamanan (sesuai mitigasi risiko di Rencana Proyek)
 
 - Audio hanya diproses jika pengguna memberi consent AUDIO; dashboard manajer hanya memuat yang consent ANALYTICS.
