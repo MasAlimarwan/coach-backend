@@ -1,0 +1,32 @@
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: coach
+      POSTGRES_PASSWORD: coach_password
+      POSTGRES_DB: coach
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  # Menjalankan API di dalam Docker: docker compose --profile app up -d --build
+  api:
+    profiles: ["app"]
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://coach:coach_password@db:5432/coach?schema=public
+      STORAGE_DRIVER: local
+    depends_on:
+      - db
+    volumes:
+      - audiodata:/app/storage
+    ports:
+      - "3000:3000"
+
+volumes:
+  audiodata:
+  pgdata:

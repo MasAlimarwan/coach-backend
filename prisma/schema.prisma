@@ -1,0 +1,287 @@
+// Skema database AI Communication Coach — mengikuti ERD (17 tabel).
+// Nama tabel/kolom di PostgreSQL = snake_case seperti di ERD.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  EMPLOYEE
+  MANAGER
+  ADMIN
+}
+
+enum SessionStatus {
+  DRAFT
+  COMPLETED
+}
+
+enum FeedbackSeverity {
+  STRENGTH
+  IMPROVEMENT
+}
+
+enum RecommendationStatus {
+  SUGGESTED
+  COMPLETED
+}
+
+enum ConsentType {
+  AUDIO
+  ANALYTICS
+}
+
+// ───────── Identitas & tim ─────────
+
+model Organization {
+  organizationId String   @id @default(uuid()) @map("organization_id") @db.Uuid
+  name           String
+  timezone       String   @default("Asia/Jakarta")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  users AppUser[]
+  teams Team[]
+
+  @@map("organization")
+}
+
+model AppUser {
+  userId         String   @id @default(uuid()) @map("user_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  email          String
+  passwordHash   String   @map("password_hash")
+  fullName       String   @map("full_name")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization        Organization       @relation(fields: [organizationId], references: [organizationId])
+  roles               AppUserRole[]
+  memberships         TeamMembership[]
+  sessions            PracticeSession[]
+  recommendations     Recommendation[]
+  consents            UserConsent[]
+  evaluationsReceived ManagerEvaluation[] @relation("EvalEmployee")
+  evaluationsGiven    ManagerEvaluation[] @relation("EvalEvaluator")
+
+  @@unique([organizationId, email])
+  @@map("app_user")
+}
+
+model AppUserRole {
+  userId String @map("user_id") @db.Uuid
+  role   Role
+
+  user AppUser @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@id([userId, role])
+  @@map("app_user_role")
+}
+
+model Team {
+  teamId         String   @id @default(uuid()) @map("team_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization     @relation(fields: [organizationId], references: [organizationId])
+  memberships  TeamMembership[]
+
+  @@map("team")
+}
+
+model TeamMembership {
+  teamId         String   @map("team_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  membershipRole String   @default("member") @map("membership_role")
+  joinedAt       DateTime @default(now()) @map("joined_at")
+
+  team Team    @relation(fields: [teamId], references: [teamId], onDelete: Cascade)
+  user AppUser @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@id([teamId, userId])
+  @@map("team_membership")
+}
+
+// ───────── Praktik ─────────
+
+model Exercise {
+  exerciseId      String   @id @default(uuid()) @map("exercise_id") @db.Uuid
+  title           String
+  instructions    String   @db.Text
+  difficultyLevel Int      @default(1) @map("difficulty_level") // 1 - 5
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  sessions        PracticeSession[]
+  recommendations Recommendation[]
+
+  @@map("exercise")
+}
+
+model PracticeSession {
+  practiceSessionId String        @id @default(uuid()) @map("practice_session_id") @db.Uuid
+  userId            String        @map("user_id") @db.Uuid
+  exerciseId        String        @map("exercise_id") @db.Uuid
+  status            SessionStatus @default(DRAFT)
+  languageCode      String        @default("id-ID") @map("language_code")
+  completedAt       DateTime?     @map("completed_at")
+  createdAt         DateTime      @default(now()) @map("created_at")
+
+  user           AppUser         @relation(fields: [userId], references: [userId])
+  exercise       Exercise        @relation(fields: [exerciseId], references: [exerciseId])
+  audios         SessionAudio[]
+  transcriptions Transcription[]
+
+  @@index([userId])
+  @@map("practice_session")
+}
+
+model SessionAudio {
+  audioId           String    @id @default(uuid()) @map("audio_id") @db.Uuid
+  practiceSessionId String    @map("practice_session_id") @db.Uuid
+  objectKey         String    @map("object_key")
+  durationSeconds   Float?    @map("duration_seconds")
+  purgeAfter        DateTime? @map("purge_after")
+  purgedAt          DateTime? @map("purged_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  session PracticeSession @relation(fields: [practiceSessionId], references: [practiceSessionId], onDelete: Cascade)
+
+  @@index([purgeAfter])
+  @@map("session_audio")
+}
+
+// ───────── AI ─────────
+
+model Transcription {
+  transcriptionId   String   @id @default(uuid()) @map("transcription_id") @db.Uuid
+  practiceSessionId String   @map("practice_session_id") @db.Uuid
+  provider          String
+  modelVersion      String   @map("model_version")
+  transcriptText    String   @map("transcript_text") @db.Text
+  confidenceScore   Float?   @map("confidence_score") // 0 - 1
+  isCurrent         Boolean  @default(true) @map("is_current")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  session      PracticeSession @relation(fields: [practiceSessionId], references: [practiceSessionId], onDelete: Cascade)
+  analysisRuns AnalysisRun[]
+
+  @@map("transcription")
+}
+
+model AnalysisRun {
+  analysisRunId   String   @id @default(uuid()) @map("analysis_run_id") @db.Uuid
+  transcriptionId String   @map("transcription_id") @db.Uuid
+  provider        String
+  modelVersion    String   @map("model_version")
+  promptVersion   String   @map("prompt_version")
+  overallScore    Int      @map("overall_score") // 0 - 100
+  rawResponse     Json     @map("raw_response")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  transcription   Transcription    @relation(fields: [transcriptionId], references: [transcriptionId], onDelete: Cascade)
+  scores          AnalysisScore[]
+  metrics         AnalysisMetric[]
+  feedbackItems   FeedbackItem[]
+  recommendations Recommendation[]
+
+  @@map("analysis_run")
+}
+
+model ScoreDimension {
+  scoreDimensionId String @id @default(uuid()) @map("score_dimension_id") @db.Uuid
+  code             String @unique // clarity, structure, pace, confidence
+  name             String
+  minimum          Int    @default(0)
+  maximum          Int    @default(100)
+
+  scores AnalysisScore[]
+
+  @@map("score_dimension")
+}
+
+model AnalysisScore {
+  analysisScoreId  String  @id @default(uuid()) @map("analysis_score_id") @db.Uuid
+  analysisRunId    String  @map("analysis_run_id") @db.Uuid
+  scoreDimensionId String  @map("score_dimension_id") @db.Uuid
+  score            Int // 0 - 100
+  evidence         String? @db.Text // bukti dari teks
+
+  analysisRun    AnalysisRun    @relation(fields: [analysisRunId], references: [analysisRunId], onDelete: Cascade)
+  scoreDimension ScoreDimension @relation(fields: [scoreDimensionId], references: [scoreDimensionId])
+
+  @@unique([analysisRunId, scoreDimensionId])
+  @@map("analysis_score")
+}
+
+model AnalysisMetric {
+  analysisMetricId String @id @default(uuid()) @map("analysis_metric_id") @db.Uuid
+  analysisRunId    String @map("analysis_run_id") @db.Uuid
+  metricCode       String @map("metric_code") // filler_count, wpm, word_count
+  numericValue     Float  @map("numeric_value")
+
+  analysisRun AnalysisRun @relation(fields: [analysisRunId], references: [analysisRunId], onDelete: Cascade)
+
+  @@map("analysis_metric")
+}
+
+model FeedbackItem {
+  feedbackItemId String           @id @default(uuid()) @map("feedback_item_id") @db.Uuid
+  analysisRunId  String           @map("analysis_run_id") @db.Uuid
+  severity       FeedbackSeverity
+  message        String           @db.Text
+
+  analysisRun AnalysisRun @relation(fields: [analysisRunId], references: [analysisRunId], onDelete: Cascade)
+
+  @@map("feedback_item")
+}
+
+// ───────── Insight ─────────
+
+model Recommendation {
+  recommendationId String               @id @default(uuid()) @map("recommendation_id") @db.Uuid
+  userId           String               @map("user_id") @db.Uuid
+  analysisRunId    String               @map("analysis_run_id") @db.Uuid
+  exerciseId       String               @map("exercise_id") @db.Uuid
+  status           RecommendationStatus @default(SUGGESTED)
+  createdAt        DateTime             @default(now()) @map("created_at")
+
+  user        AppUser     @relation(fields: [userId], references: [userId])
+  analysisRun AnalysisRun @relation(fields: [analysisRunId], references: [analysisRunId], onDelete: Cascade)
+  exercise    Exercise    @relation(fields: [exerciseId], references: [exerciseId])
+
+  @@index([userId, status])
+  @@map("recommendation")
+}
+
+model UserConsent {
+  userConsentId String      @id @default(uuid()) @map("user_consent_id") @db.Uuid
+  userId        String      @map("user_id") @db.Uuid
+  consentType   ConsentType @map("consent_type")
+  granted       Boolean     @default(true)
+  policyVersion String      @map("policy_version")
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  user AppUser @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@index([userId, consentType])
+  @@map("user_consent")
+}
+
+model ManagerEvaluation {
+  managerEvaluationId String   @id @default(uuid()) @map("manager_evaluation_id") @db.Uuid
+  employeeId          String   @map("employee_id") @db.Uuid
+  evaluatorId         String   @map("evaluator_id") @db.Uuid
+  score               Int // bukti ROI / ROA, 0 - 100
+  notes               String?  @db.Text
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  employee  AppUser @relation("EvalEmployee", fields: [employeeId], references: [userId])
+  evaluator AppUser @relation("EvalEvaluator", fields: [evaluatorId], references: [userId])
+
+  @@map("manager_evaluation")
+}
